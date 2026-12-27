@@ -2520,29 +2520,34 @@ var TR = (typeof TR === 'undefined') ? {} : TR;
     hoverG = g;
     showHoverRing(g);
     tip.hidden = false;
-    moveTooltip(ev);
+    moveTooltip();
   }
-  function moveTooltip(ev) {
+  // 吹き出しは、マウス位置ではなく印を基準に置く：印の右横（入らなければ左横）、縦は印の中心に合わせる（画面端では内側に寄せる）。
+  // 三角は吹き出しの辺の上で印の中心と同じ高さに置き、印をまっすぐ指す。寄せて辺から外れるときは辺の端で止める。
+  function moveTooltip() {
     var tip = $('tooltip');
-    if (tip.hidden) return;
-    var br = hoverG ? hoverG.getBoundingClientRect() : null;
-    var bx = br ? br.left + br.width / 2 : ev.clientX, by = br ? br.top + br.height / 2 : ev.clientY;
-    var half = br ? Math.max(br.width, br.height) / 2 : 0;
-    var pad = Math.max(14, half + 12), w = tip.offsetWidth, h = tip.offsetHeight;   // 輪と三角の分だけ印から離す
-    var x = ev.clientX + pad, y = ev.clientY + pad;
-    if (x + w > window.innerWidth - 8) x = ev.clientX - w - pad;
-    if (y + h > window.innerHeight - 8) y = ev.clientY - h - pad;
-    x = Math.max(4, x); y = Math.max(4, y);
+    if (tip.hidden || !hoverG) return;
+    var br = hoverG.getBoundingClientRect();
+    var cx = br.left + br.width / 2, cy = br.top + br.height / 2;
+    // 幅は左端 0 の位置で測って固定する（position:fixed は置く位置で折り返し幅が変わるため）
+    tip.style.width = ''; tip.style.left = '0px'; tip.style.top = '0px';
+    var w = Math.ceil(tip.getBoundingClientRect().width) + 1;   // 小数幅を切り捨てて折り返さないよう切り上げる
+    tip.style.width = w + 'px';
+    var h = tip.offsetHeight;
+    var gap = 20, margin = 8;   // gap：印から（輪と三角の分）離す
+    var right = br.right + gap + w <= window.innerWidth - margin;
+    var left = br.left - gap - w >= margin;
+    var onRight = right || !left;                                         // どちらも入らなければ右（はみ出しは下で内側に寄せる）
+    var x = onRight ? br.right + gap : br.left - gap - w;
+    x = Math.min(Math.max(x, 4), Math.max(4, window.innerWidth - margin - w));
+    var y = Math.min(Math.max(cy - h / 2, margin), Math.max(margin, window.innerHeight - margin - h));
     tip.style.left = x + 'px';
     tip.style.top = y + 'px';
-    // 印の方向を指す三角：印がある側の辺に出す
     var ar = tip.querySelector('.tt-arrow');
     if (!ar) return;
-    var side = bx < x ? 'left' : bx > x + w ? 'right' : by < y ? 'top' : 'bottom';
-    ar.setAttribute('data-side', side);
-    ar.style.left = ar.style.top = '';
-    if (side === 'left' || side === 'right') ar.style.top = Math.min(Math.max(by - y, 14), h - 14) - 7 + 'px';
-    else ar.style.left = Math.min(Math.max(bx - x, 14), w - 14) - 7 + 'px';
+    ar.setAttribute('data-side', onRight ? 'left' : 'right');   // 印は吹き出しの左側（右側）にある
+    ar.style.left = '';
+    ar.style.top = Math.min(Math.max(cy - y, 10), h - 10) - 7 + 'px';   // 三角の高さ14pxの中心を印の中心に合わせる
   }
   function hideTooltip() { $('tooltip').hidden = true; hoverG = null; hideHoverRing(); }
 
@@ -2581,7 +2586,7 @@ var TR = (typeof TR === 'undefined') ? {} : TR;
       return g && currentLayout ? currentLayout.blips[parseInt(g.getAttribute('data-i'), 10)] : null;
     }
     box.addEventListener('mouseover', function (ev) { var b = blipOf(ev); if (b) showTooltip(b, ev, blipG(ev)); });
-    box.addEventListener('mousemove', moveTooltip);
+    box.addEventListener('mousemove', function () { moveTooltip(); });
     box.addEventListener('mouseout', function (ev) { if (!ev.relatedTarget || !ev.relatedTarget.closest || !ev.relatedTarget.closest('.blip')) hideTooltip(); });
   }
 
