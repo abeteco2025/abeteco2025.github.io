@@ -132,7 +132,8 @@ tr.st-error td { background: var(--danger-tint); }
 
 .radar-box { overflow: auto; }
 .radar-box svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
-.radar-box .blip:hover { opacity: 0.75; }
+/* マウスを載せた印の外側の輪（差し色の太線。印の色は薄くしない） */
+.radar-box .hover-ring { fill: none; stroke: var(--accent); stroke-width: 3.5px; pointer-events: none; }
 
 .controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
 .ctl-group { border: 1px solid var(--border); border-radius: 6px; padding: 4px 12px 8px; margin: 0; min-width: 160px; }
@@ -150,6 +151,12 @@ select { font: inherit; color: var(--ink); background: var(--surface-1); border:
 .btn-sub { font: inherit; font-size: 12px; margin-top: 4px; padding: 4px 12px; color: var(--ink); background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
 .btn-sub:hover { background: var(--surface-0); }
 .tooltip { position: fixed; z-index: 10; max-width: 380px; background: var(--ink); color: var(--surface-1); padding: 8px 12px; border-radius: 6px; font-size: 12px; line-height: 1.5; pointer-events: none; }
+/* 吹き出しの三角：載せている印の方向を指す（辺に底辺をぴったり付ける。辺に沿った位置は app.js が設定） */
+.tooltip .tt-arrow { position: absolute; width: 0; height: 0; border: 7px solid transparent; }
+.tooltip .tt-arrow[data-side="left"] { left: -14px; border-right-color: var(--ink); }
+.tooltip .tt-arrow[data-side="right"] { right: -14px; border-left-color: var(--ink); }
+.tooltip .tt-arrow[data-side="top"] { top: -14px; border-bottom-color: var(--ink); }
+.tooltip .tt-arrow[data-side="bottom"] { bottom: -14px; border-top-color: var(--ink); }
 .tt-name { font-weight: bold; font-size: 14px; }
 .tt-sub { color: var(--border); }
 .tt-take { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--ink-muted); white-space: pre-wrap; }
@@ -2482,8 +2489,26 @@ var TR = (typeof TR === 'undefined') ? {} : TR;
     box.innerHTML = TR.renderRadarSvg(layout, view);
   }
 
-  // blip にマウスを載せたときの表示（textContent のみ使う）
-  function showTooltip(b, ev) {
+  // blip にマウスを載せたときの表示（textContent のみ使う）。
+  // 載せている印の外側に差し色の輪（画面だけ。書き出しの SVG/PNG には入らない）、吹き出しには印を指す三角を付ける。
+  var hoverG = null;
+  function showHoverRing(g) {
+    hideHoverRing();
+    var svg = g && g.ownerSVGElement;
+    if (!svg) return;
+    var bb = g.getBBox();
+    var c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    c.setAttribute('class', 'hover-ring');
+    c.setAttribute('cx', bb.x + bb.width / 2);
+    c.setAttribute('cy', bb.y + bb.height / 2);
+    c.setAttribute('r', Math.max(bb.width, bb.height) / 2 + 4.5);
+    svg.appendChild(c);
+  }
+  function hideHoverRing() {
+    var old = document.querySelectorAll('#radar-box .hover-ring');
+    for (var i = 0; i < old.length; i++) old[i].parentNode.removeChild(old[i]);
+  }
+  function showTooltip(b, ev, g) {
     var tip = $('tooltip');
     tip.textContent = '';
     tip.appendChild(el('div', 'tt-name', (view.numbered ? b.number + '. ' : '') + b.name));
@@ -2491,20 +2516,35 @@ var TR = (typeof TR === 'undefined') ? {} : TR;
     if (b.tags.length) tip.appendChild(el('div', 'tt-line', TR.t('tip.tags', { tags: b.tags.join(TR.t('sep.list')) })));
     if (b.cmpText) tip.appendChild(el('div', 'tt-line', b.cmpText));
     if (b.myTake) tip.appendChild(el('div', 'tt-take', b.myTake));
+    tip.appendChild(el('div', 'tt-arrow', ''));
+    hoverG = g;
+    showHoverRing(g);
     tip.hidden = false;
     moveTooltip(ev);
   }
   function moveTooltip(ev) {
     var tip = $('tooltip');
     if (tip.hidden) return;
-    var pad = 14, w = tip.offsetWidth, h = tip.offsetHeight;
+    var br = hoverG ? hoverG.getBoundingClientRect() : null;
+    var bx = br ? br.left + br.width / 2 : ev.clientX, by = br ? br.top + br.height / 2 : ev.clientY;
+    var half = br ? Math.max(br.width, br.height) / 2 : 0;
+    var pad = Math.max(14, half + 12), w = tip.offsetWidth, h = tip.offsetHeight;   // 輪と三角の分だけ印から離す
     var x = ev.clientX + pad, y = ev.clientY + pad;
     if (x + w > window.innerWidth - 8) x = ev.clientX - w - pad;
     if (y + h > window.innerHeight - 8) y = ev.clientY - h - pad;
-    tip.style.left = Math.max(4, x) + 'px';
-    tip.style.top = Math.max(4, y) + 'px';
+    x = Math.max(4, x); y = Math.max(4, y);
+    tip.style.left = x + 'px';
+    tip.style.top = y + 'px';
+    // 印の方向を指す三角：印がある側の辺に出す
+    var ar = tip.querySelector('.tt-arrow');
+    if (!ar) return;
+    var side = bx < x ? 'left' : bx > x + w ? 'right' : by < y ? 'top' : 'bottom';
+    ar.setAttribute('data-side', side);
+    ar.style.left = ar.style.top = '';
+    if (side === 'left' || side === 'right') ar.style.top = Math.min(Math.max(by - y, 14), h - 14) - 7 + 'px';
+    else ar.style.left = Math.min(Math.max(bx - x, 14), w - 14) - 7 + 'px';
   }
-  function hideTooltip() { $('tooltip').hidden = true; }
+  function hideTooltip() { $('tooltip').hidden = true; hoverG = null; hideHoverRing(); }
 
   function initControls() {
     $('ctl-cat-all').addEventListener('click', function () {
@@ -2535,11 +2575,12 @@ var TR = (typeof TR === 'undefined') ? {} : TR;
     initExport();
 
     var box = $('radar-box');
+    function blipG(ev) { return ev.target.closest ? ev.target.closest('.blip') : null; }
     function blipOf(ev) {
-      var g = ev.target.closest ? ev.target.closest('.blip') : null;
+      var g = blipG(ev);
       return g && currentLayout ? currentLayout.blips[parseInt(g.getAttribute('data-i'), 10)] : null;
     }
-    box.addEventListener('mouseover', function (ev) { var b = blipOf(ev); if (b) showTooltip(b, ev); });
+    box.addEventListener('mouseover', function (ev) { var b = blipOf(ev); if (b) showTooltip(b, ev, blipG(ev)); });
     box.addEventListener('mousemove', moveTooltip);
     box.addEventListener('mouseout', function (ev) { if (!ev.relatedTarget || !ev.relatedTarget.closest || !ev.relatedTarget.closest('.blip')) hideTooltip(); });
   }
